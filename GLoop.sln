@@ -1,0 +1,40 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{C461DB2D-1516-4B40-825B-EF7F4BA708EC}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{A3068EC1-B859-426E-B5CF-552858BD30DC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GLoop.Core", "src\GLoop.Core\GLoop.Core.csproj", "{5846F070-F03D-46B0-904C-263AC65D26B6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GLoop.App", "src\GLoop.App\GLoop.App.csproj", "{EDFDE63F-E741-4B9E-85FA-56A2CB8F2D47}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GLoop.SelfTest", "tests\GLoop.SelfTest\GLoop.SelfTest.csproj", "{D2525930-0E4B-4284-B8E0-2E3EC038385F}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5846F070-F03D-46B0-904C-263AC65D26B6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5846F070-F03D-46B0-904C-263AC65D26B6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5846F070-F03D-46B0-904C-263AC65D26B6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5846F070-F03D-46B0-904C-263AC65D26B6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EDFDE63F-E741-4B9E-85FA-56A2CB8F2D47}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EDFDE63F-E741-4B9E-85FA-56A2CB8F2D47}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EDFDE63F-E741-4B9E-85FA-56A2CB8F2D47}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EDFDE63F-E741-4B9E-85FA-56A2CB8F2D47}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D2525930-0E4B-4284-B8E0-2E3EC038385F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D2525930-0E4B-4284-B8E0-2E3EC038385F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D2525930-0E4B-4284-B8E0-2E3EC038385F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D2525930-0E4B-4284-B8E0-2E3EC038385F}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{5846F070-F03D-46B0-904C-263AC65D26B6} = {C461DB2D-1516-4B40-825B-EF7F4BA708EC}
+		{EDFDE63F-E741-4B9E-85FA-56A2CB8F2D47} = {C461DB2D-1516-4B40-825B-EF7F4BA708EC}
+		{D2525930-0E4B-4284-B8E0-2E3EC038385F} = {A3068EC1-B859-426E-B5CF-552858BD30DC}
+	EndGlobalSection
+EndGlobal

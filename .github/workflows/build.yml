@@ -1,0 +1,76 @@
+name: Compilar GLoop
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # para publicar el instalador en "Releases" al crear una etiqueta v*
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Versión
+        id: version
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.1.${{ github.run_number }}" }
+          "value=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Autoprueba del núcleo (RTP-MIDI, Bonjour, UMP)
+        run: dotnet run --project tests/GLoop.SelfTest -c Release
+
+      - name: Publicar GLoop.exe (x64 y ARM64, un solo archivo, sin instalar .NET)
+        shell: pwsh
+        run: |
+          foreach ($rid in "win-x64", "win-arm64") {
+            dotnet publish src/GLoop.App/GLoop.App.csproj -c Release -r $rid `
+              --self-contained true -p:PublishSingleFile=true `
+              -p:IncludeNativeLibrariesForSelfExtract=true `
+              -p:Version=${{ steps.version.outputs.value }} -o publish/$rid
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Armar el instalador GLoop-Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc installer/GLoop.iss /DAppVersion=${{ steps.version.outputs.value }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Versiones portables (un solo .exe, sin instalar)
+        shell: pwsh
+        run: |
+          Copy-Item publish/win-x64/GLoop.exe publish/GLoop-Portable-x64.exe
+          Copy-Item publish/win-arm64/GLoop.exe publish/GLoop-Portable-ARM64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GLoop
+          path: |
+            publish/GLoop-Setup.exe
+            publish/GLoop-Portable-x64.exe
+            publish/GLoop-Portable-ARM64.exe
+
+      - name: Publicar en Releases (solo con etiqueta v*)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            publish/GLoop-Setup.exe
+            publish/GLoop-Portable-x64.exe
+            publish/GLoop-Portable-ARM64.exe
+          generate_release_notes: true

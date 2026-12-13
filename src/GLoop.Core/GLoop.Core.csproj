@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Núcleo sin dependencias: protocolo RTP-MIDI (AppleMIDI), descubrimiento
+       Bonjour/mDNS y conversión MIDI 1.0 <-> UMP. Compila en cualquier SO. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>GLoop.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="GLoop.SelfTest" />
+  </ItemGroup>
+
+</Project>

@@ -1,5 +1,3 @@
-using Windows.Devices.Midi2;
-
 namespace GLoop.App.Midi;
 
 public enum CableState { Off, On, Muted, Error }
@@ -7,25 +5,19 @@ public enum CableState { Off, On, Muted, Error }
 /// <summary>
 /// Un cable MIDI virtual al estilo LoopBe1: lo que un programa envía a este
 /// puerto lo reciben todos los programas que lo tengan abierto como entrada.
-/// GLoop además lo escucha para mostrar actividad y detectar bucles.
-///
-/// Dos formas de armarlo, según lo que tenga Windows:
-///  - Loopback MIDI 1.0 básico (complemento opcional de Microsoft): un solo puerto, directo.
-///  - Loopback A/B (incluido en Windows 11 25H2): los programas usan el lado A y GLoop
-///    devuelve por el lado B todo lo que llega, así A se comporta como un solo cable.
+/// GLoop publica el puerto y devuelve por él todo lo que llega (eco), así que
+/// además puede medir la actividad y cortar los bucles.
 /// </summary>
 internal sealed class VirtualCable : IDisposable
 {
-    private readonly MidiSession _session;
-    private MidiEndpointConnection? _connection;
-    private Guid _association;
-    private bool _usingPair;
+    private readonly IMidiBackend _backend;
+    private IMidiPort? _port;
     private long _count;
     private long _lastCount;
 
-    public VirtualCable(MidiSession session, CableConfig config)
+    public VirtualCable(IMidiBackend backend, CableConfig config)
     {
-        _session = session;
+        _backend = backend;
         Config = config;
     }
 
@@ -40,81 +32,40 @@ internal sealed class VirtualCable : IDisposable
     {
         if (State == CableState.On) return true;
 
-        // Si quedó vivo de una ejecución anterior, se borra primero.
-        if (Config.LastAssociationId is Guid old)
-        {
-            MidiServices.RemoveBasicLoopback(old);
-            MidiServices.RemoveLoopbackPair(old);
-        }
+        // Si quedó vivo de una ejecución anterior (solo pasa con Windows MIDI Services), se borra.
+        if (Config.LastAssociationId is Guid old && _backend is WindowsMidiServicesBackend)
+            WindowsMidiServicesBackend.RemoveLeftover(old);
+        Config.LastAssociationId = null;
 
-        bool ok = MidiServices.BasicLoopbackAvailable ? EnableBasic(out var error) : EnablePair(out error);
-        if (!ok)
+        try
+        {
+            IMidiPort? self = null;
+            self = _backend.CreatePort(Config.Name, Config.Id, msg =>
+            {
+                Interlocked.Increment(ref _count);
+                if (State == CableState.On) self?.Send(msg); // eco: sale por el mismo puerto
+            });
+            _port = self;
+        }
+        catch (MidiBackendException ex)
         {
             State = CableState.Error;
-            Error = $"No se pudo crear \"{Config.Name}\": {error} " +
-                    "Si GLoop se cerró de golpe, reinicia la PC o cambia el nombre del cable.";
+            Error = $"No se pudo crear \"{Config.Name}\": {ex.Message}";
             return false;
         }
 
-        Config.LastAssociationId = _association;
+        if (_port is WindowsMidiServicesBackend.Port wp) Config.LastAssociationId = wp.Association;
         State = CableState.On;
         Error = null;
-        return true;
-    }
-
-    private bool EnableBasic(out string error)
-    {
-        var (ok, endpointId, association, err) =
-            MidiServices.CreateBasicLoopback(Config.Name, $"gloop-{Config.Id}");
-        error = err;
-        if (!ok) return false;
-
-        _association = association;
-        _usingPair = false;
-        _connection = MidiServices.Open(_session, endpointId, _ => Interlocked.Increment(ref _count));
-        return true;
-    }
-
-    private bool EnablePair(out string error)
-    {
-        var (ok, _, endpointB, association, err) = MidiServices.CreateLoopbackPair(
-            Config.Name, $"{Config.Name} (GLoop interno)", $"gloop-{Config.Id}-a", $"gloop-{Config.Id}-b");
-        error = err;
-        if (!ok) return false;
-
-        _association = association;
-        _usingPair = true;
-        MidiEndpointConnection? conn = null;
-        conn = MidiServices.Open(_session, endpointB, words =>
-        {
-            Interlocked.Increment(ref _count);
-            // Eco: lo que un programa envió al lado A vuelve a salir por A.
-            var c = conn;
-            if (c is not null && State == CableState.On) MidiServices.Send(c, words);
-        });
-        _connection = conn;
-        if (conn is null)
-        {
-            MidiServices.RemoveLoopbackPair(association);
-            _association = Guid.Empty;
-            error = "no se pudo abrir el lado interno del cable.";
-            return false;
-        }
         return true;
     }
 
     public void Disable(bool muted = false)
     {
         State = muted ? CableState.Muted : CableState.Off; // corta el eco de inmediato
-        MidiServices.Close(_session, _connection);
-        _connection = null;
-        if (_association != Guid.Empty)
-        {
-            if (_usingPair) MidiServices.RemoveLoopbackPair(_association);
-            else MidiServices.RemoveBasicLoopback(_association);
-            _association = Guid.Empty;
-            Config.LastAssociationId = null;
-        }
+        _port?.Dispose();
+        _port = null;
+        Config.LastAssociationId = null;
         Rate = 0;
     }
 

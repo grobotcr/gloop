@@ -3,7 +3,6 @@ using System.Net;
 using GLoop.Core.Mdns;
 using GLoop.Core.Midi;
 using GLoop.Core.RtpMidi;
-using Windows.Devices.Midi2;
 
 namespace GLoop.App.Midi;
 
@@ -11,23 +10,21 @@ namespace GLoop.App.Midi;
 /// Una sesión de red al estilo rtpMIDI: crea un puerto MIDI en Windows con el
 /// nombre de la sesión y lo une con los equipos conectados por RTP-MIDI.
 ///
-///   programas &lt;-&gt; [puerto "Nombre"] = loopback A/B = [lado interno] &lt;-&gt; GLoop &lt;-&gt; red
+///   programas &lt;-&gt; [puerto "Nombre"] &lt;-&gt; GLoop &lt;-&gt; red
 /// </summary>
 internal sealed class NetworkBridge : IDisposable
 {
-    private readonly MidiSession _session;
+    private readonly IMidiBackend _backend;
     private readonly AppleMidiDiscovery? _discovery;
     private readonly Action<string> _log;
-    private readonly UmpToMidi1Converter _toMidi1 = new();
     private readonly ConcurrentDictionary<string, DateTime> _connecting = new();
     private RtpMidiSession? _rtp;
-    private MidiEndpointConnection? _inner;
-    private Guid _association;
+    private IMidiPort? _port;
     private long _inCount, _outCount, _lastIn, _lastOut;
 
-    public NetworkBridge(MidiSession session, NetworkSessionConfig config, AppleMidiDiscovery? discovery, Action<string> log)
+    public NetworkBridge(IMidiBackend backend, NetworkSessionConfig config, AppleMidiDiscovery? discovery, Action<string> log)
     {
-        _session = session;
+        _backend = backend;
         Config = config;
         _discovery = discovery;
         _log = log;
@@ -43,7 +40,9 @@ internal sealed class NetworkBridge : IDisposable
     public bool Start()
     {
         if (Running) return true;
-        if (Config.LastAssociationId is Guid old) MidiServices.RemoveLoopbackPair(old);
+        if (Config.LastAssociationId is Guid old && _backend is WindowsMidiServicesBackend)
+            WindowsMidiServicesBackend.RemoveLeftover(old);
+        Config.LastAssociationId = null;
 
         // 1. Sesión RTP-MIDI (puertos UDP)
         var rtp = new RtpMidiSession(Config.Name, Config.Port) { AcceptInvitations = Config.AcceptInvitations };
@@ -59,35 +58,30 @@ internal sealed class NetworkBridge : IDisposable
             return false;
         }
 
-        // 2. Puerto MIDI en Windows
-        var (ok, _, endpointB, association, error) = MidiServices.CreateLoopbackPair(
-            Config.Name, $"{Config.Name} (GLoop interno)", $"gloop-net-{Config.Id}-a", $"gloop-net-{Config.Id}-b");
-        if (!ok)
+        // 2. Puerto MIDI en Windows: lo que los programas envían al puerto -> red
+        try
+        {
+            _port = _backend.CreatePort(Config.Name, $"net-{Config.Id}", msg =>
+            {
+                Interlocked.Increment(ref _outCount);
+                _rtp?.Send(msg);
+            });
+        }
+        catch (MidiBackendException ex)
         {
             rtp.Dispose();
-            Error = error;
+            Error = $"No se pudo crear el puerto \"{Config.Name}\": {ex.Message}";
             return false;
         }
-        _association = association;
-        Config.LastAssociationId = association;
+        if (_port is WindowsMidiServicesBackend.Port wp) Config.LastAssociationId = wp.Association;
 
-        // 3. Puente: lo que los programas envían al puerto -> red
-        _inner = MidiServices.Open(_session, endpointB, words =>
-        {
-            var msg = _toMidi1.Convert(words);
-            if (msg is null) return;
-            Interlocked.Increment(ref _outCount);
-            _rtp?.Send(msg);
-        });
-
-        // 4. Puente: red -> puerto
+        // 3. Red -> puerto
         rtp.MidiReceived += (_, msg) =>
         {
-            var conn = _inner;
-            if (conn is null) return;
+            var port = _port;
+            if (port is null) return;
             Interlocked.Increment(ref _inCount);
-            foreach (var words in Midi1ToUmp.Convert(msg))
-                MidiServices.Send(conn, words);
+            port.Send(msg);
         };
         rtp.ParticipantJoined += p => _log($"[{Config.Name}] conectado: {p.Name} ({p.ControlEndPoint.Address})");
         rtp.ParticipantLeft += (p, why) => _log($"[{Config.Name}] desconectado: {p.Name} — {why}");
@@ -104,14 +98,9 @@ internal sealed class NetworkBridge : IDisposable
         _discovery?.Unadvertise(Config.Name);
         _rtp?.Dispose();
         _rtp = null;
-        MidiServices.Close(_session, _inner);
-        _inner = null;
-        if (_association != Guid.Empty)
-        {
-            MidiServices.RemoveLoopbackPair(_association);
-            _association = Guid.Empty;
-            Config.LastAssociationId = null;
-        }
+        _port?.Dispose();
+        _port = null;
+        Config.LastAssociationId = null;
         InRate = OutRate = 0;
     }
 

@@ -19,14 +19,15 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
 
-        if (!MidiServices.EnsureService(out var error))
+        var backend = MidiBackends.Detect(out var error);
+        if (backend is null)
         {
-            MessageBox.Show(error, "GLoop", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error, "GLoop", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
 
         var settings = AppSettings.Load();
-        using var app = new AppController(settings);
+        using var app = new AppController(settings, backend);
         Application.Run(new TrayContext(app));
         return 0;
     }

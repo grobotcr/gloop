@@ -11,6 +11,9 @@
     <AssemblyName>GLoop</AssemblyName>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Version>0.1.0</Version>
+    <!-- Arranca también en Windows 10; las funciones de Windows 11 25H2 se detectan al abrir. -->
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
     <ApplicationIcon>..\..\assets\GLoop.ico</ApplicationIcon>
   </PropertyGroup>
 

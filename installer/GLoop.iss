@@ -67,34 +67,46 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 
 [Code]
 const
-  MinBuild = 26200; { Windows 11 25H2 }
+  MinBuild = 17763;          { Windows 10 versión 1809 }
+  MidiServicesBuild = 26200; { Windows 11 25H2: trae Windows MIDI Services }
 
 function MidiServiceInstalled(): Boolean;
 begin
   Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\MidiSrv');
 end;
 
+function VirtualMidiDriverInstalled(): Boolean;
+begin
+  { Lo instalan loopMIDI y rtpMIDI de Tobias Erichsen. }
+  Result := FileExists(ExpandConstant('{sys}\teVirtualMIDI64.dll'));
+end;
+
 function InitializeSetup(): Boolean;
 var
   V: TWindowsVersion;
+  ErrorCode: Integer;
 begin
   Result := True;
   GetWindowsVersionEx(V);
 
   if (V.Major < 10) or (V.Build < MinBuild) then
   begin
-    MsgBox('GLoop necesita Windows 11 versión 25H2 o más reciente.' + #13#10#13#10 +
-           'Esta PC tiene la compilación ' + IntToStr(V.Build) + '. Actualiza Windows desde ' +
-           'Configuración > Windows Update y vuelve a ejecutar el instalador.', mbError, MB_OK);
+    MsgBox('GLoop necesita Windows 10 versión 1809 o más reciente.', mbError, MB_OK);
     Result := False;
     exit;
   end;
 
-  if not MidiServiceInstalled() then
-  begin
-    Result := MsgBox('Tu Windows todavía no tiene activado Windows MIDI Services, que GLoop usa para crear ' +
-                     'los puertos MIDI. Microsoft lo está activando por etapas con Windows Update.' + #13#10#13#10 +
-                     'Instala las actualizaciones pendientes y reinicia. ¿Quieres instalar GLoop de todos modos?',
-                     mbConfirmation, MB_YESNO) = IDYES;
-  end;
+  if (V.Build >= MidiServicesBuild) and MidiServiceInstalled() then
+    exit; { Windows 11 25H2+: no hace falta nada más }
+
+  if VirtualMidiDriverInstalled() then
+    exit; { Windows 10/11: se usa el driver de loopMIDI/rtpMIDI }
+
+  if MsgBox('En esta versión de Windows, GLoop crea los puertos MIDI con el driver de loopMIDI ' +
+            '(o rtpMIDI), de Tobias Erichsen, y no lo encontré instalado.' + #13#10#13#10 +
+            'Instala loopMIDI (es gratis) y vuelve a abrir GLoop. ¿Quieres abrir la página de ' +
+            'descarga de loopMIDI ahora? GLoop se instalará de todos modos.',
+            mbConfirmation, MB_YESNO) = IDYES then
+    ShellExec('open', 'https://www.tobias-erichsen.de/software/loopmidi.html', '', '',
+              SW_SHOWNORMAL, ewNoWait, ErrorCode);
 end;

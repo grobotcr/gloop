@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using GLoop.App.Midi;
 using GLoop.Core.Mdns;
-using Windows.Devices.Midi2;
 
 namespace GLoop.App;
 
@@ -10,14 +9,15 @@ internal sealed class AppController : IDisposable
 {
     public const double TickSeconds = 0.25;
 
-    private readonly MidiSession _session;
+    private readonly IMidiBackend _backend;
     private readonly Dictionary<VirtualCable, int> _overThreshold = new();
     private readonly ConcurrentQueue<string> _pendingLog = new();
 
-    public AppController(AppSettings settings)
+    public AppController(AppSettings settings, IMidiBackend backend)
     {
         Settings = settings;
-        _session = MidiServices.CreateSession();
+        _backend = backend;
+        Log($"Puertos MIDI con: {backend.DisplayName}");
 
         if (settings.BonjourEnabled)
         {
@@ -31,8 +31,8 @@ internal sealed class AppController : IDisposable
             }
         }
 
-        foreach (var c in settings.Cables) Cables.Add(new VirtualCable(_session, c));
-        foreach (var n in settings.NetworkSessions) Bridges.Add(new NetworkBridge(_session, n, Discovery, Log));
+        foreach (var c in settings.Cables) Cables.Add(new VirtualCable(_backend, c));
+        foreach (var n in settings.NetworkSessions) Bridges.Add(new NetworkBridge(_backend, n, Discovery, Log));
     }
 
     public AppSettings Settings { get; }
@@ -81,7 +81,7 @@ internal sealed class AppController : IDisposable
     {
         var config = new CableConfig { Name = name };
         Settings.Cables.Add(config);
-        var cable = new VirtualCable(_session, config);
+        var cable = new VirtualCable(_backend, config);
         Cables.Add(cable);
         EnableCable(cable);
         return cable;
@@ -127,14 +127,26 @@ internal sealed class AppController : IDisposable
 
     public NetworkBridge AddBridge(string name)
     {
+        // Primer par de puertos libre (rtpMIDI u otra app puede estar usando el 5004).
         int port = 5004;
-        while (Settings.NetworkSessions.Any(s => Math.Abs(s.Port - port) < 2)) port += 2;
+        while (Settings.NetworkSessions.Any(s => Math.Abs(s.Port - port) < 2) || !UdpPairFree(port)) port += 2;
         var config = new NetworkSessionConfig { Name = name, Port = port };
         Settings.NetworkSessions.Add(config);
-        var bridge = new NetworkBridge(_session, config, Discovery, Log);
+        var bridge = new NetworkBridge(_backend, config, Discovery, Log);
         Bridges.Add(bridge);
         StartBridge(bridge);
         return bridge;
+    }
+
+    private static bool UdpPairFree(int port)
+    {
+        try
+        {
+            using var a = new System.Net.Sockets.UdpClient(port);
+            using var b = new System.Net.Sockets.UdpClient(port + 1);
+            return true;
+        }
+        catch (System.Net.Sockets.SocketException) { return false; }
     }
 
     public void RemoveBridge(NetworkBridge bridge)
@@ -196,6 +208,6 @@ internal sealed class AppController : IDisposable
         foreach (var b in Bridges) b.Dispose();
         Discovery?.Dispose();
         Settings.Save();
-        try { _session.Dispose(); } catch { }
+        try { _backend.Dispose(); } catch { }
     }
 }

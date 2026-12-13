@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # para publicar el instalador en "Releases" al crear una etiqueta v*
+  contents: write   # para publicar el instalador y el portable en "Releases"
 
 jobs:
   build:
@@ -26,6 +26,20 @@ jobs:
         run: |
           $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.1.${{ github.run_number }}" }
           "value=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Descargar el paquete de la API de Windows MIDI Services
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force nuget-local | Out-Null
+          gh release download inbox-preview-15 -R microsoft/MIDI -p "Windows.Devices.Midi2*.nupkg" -D nuget-local
+          if (-not (Get-ChildItem nuget-local -Filter *.nupkg)) {
+            Write-Host "Archivos disponibles en el release:"
+            gh release view inbox-preview-15 -R microsoft/MIDI --json assets -q ".assets[].name"
+            exit 1
+          }
+          Get-ChildItem nuget-local
 
       - name: Autoprueba del núcleo (RTP-MIDI, Bonjour, UMP)
         run: dotnet run --project tests/GLoop.SelfTest -c Release
@@ -65,10 +79,14 @@ jobs:
             publish/GLoop-Portable-x64.exe
             publish/GLoop-Portable-ARM64.exe
 
-      - name: Publicar en Releases (solo con etiqueta v*)
-        if: github.ref_type == 'tag'
+      - name: Publicar en Releases (cada versión de main o etiqueta v*)
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.value }}
+          name: GLoop ${{ steps.version.outputs.value }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
           files: |
             publish/GLoop-Setup.exe
             publish/GLoop-Portable-x64.exe

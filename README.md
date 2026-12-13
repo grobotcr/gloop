@@ -51,8 +51,8 @@ Para hacerlo a mano en Windows (.NET 10 SDK + Inno Setup 6):
 
 ```
 dotnet run --project tests/GLoop.SelfTest
-dotnet publish src/GLoop.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish/win-x64
-dotnet publish src/GLoop.App -c Release -r win-arm64 --self-contained -p:PublishSingleFile=true -o publish/win-arm64
+dotnet publish src/GLoop.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish/win-x64
+dotnet publish src/GLoop.App -c Release -r win-arm64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish/win-arm64
 iscc installer\GLoop.iss
 ```
 

@@ -48,10 +48,17 @@ jobs:
         shell: pwsh
         run: |
           foreach ($rid in "win-x64", "win-arm64") {
+            # Para el instalador: sin comprimir (el instalador ya comprime mejor).
+            dotnet publish src/GLoop.App/GLoop.App.csproj -c Release -r $rid `
+              --self-contained true -p:PublishSingleFile=true `
+              -p:IncludeNativeLibrariesForSelfExtract=true `
+              -p:Version=${{ steps.version.outputs.value }} -o publish/$rid
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            # Portable: comprimido, para que pese menos.
             dotnet publish src/GLoop.App/GLoop.App.csproj -c Release -r $rid `
               --self-contained true -p:PublishSingleFile=true `
               -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
-              -p:Version=${{ steps.version.outputs.value }} -o publish/$rid
+              -p:Version=${{ steps.version.outputs.value }} -o publish/portable-$rid
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
@@ -68,8 +75,8 @@ jobs:
       - name: Versiones portables (un solo .exe, sin instalar)
         shell: pwsh
         run: |
-          Copy-Item publish/win-x64/GLoop.exe publish/GLoop-Portable-x64.exe
-          Copy-Item publish/win-arm64/GLoop.exe publish/GLoop-Portable-ARM64.exe
+          Copy-Item publish/portable-win-x64/GLoop.exe publish/GLoop-Portable-x64.exe
+          Copy-Item publish/portable-win-arm64/GLoop.exe publish/GLoop-Portable-ARM64.exe
 
       - uses: actions/upload-artifact@v4
         with:

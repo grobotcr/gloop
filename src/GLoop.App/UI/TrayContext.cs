@@ -36,6 +36,7 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Start();
 
         _app.StartAll();
+        if (Environment.GetCommandLineArgs().Contains("--show")) ShowWindow();
     }
 
     private void OnTick()

@@ -30,6 +30,7 @@ public sealed class AppleMidiDiscovery : IDisposable
     private readonly Dictionary<string, HashSet<IPAddress>> _addresses = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DiscoveredSession> _found = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _cts = new();
+    private WindowsBonjour? _bonjour;
     private UdpClient? _sock;
     private Timer? _browseTimer;
 
@@ -39,7 +40,7 @@ public sealed class AppleMidiDiscovery : IDisposable
     }
 
     public string HostName { get; }
-    public bool IsRunning => _sock is not null;
+    public bool IsRunning => _bonjour is not null || _sock is not null;
 
     public event Action<DiscoveredSession>? SessionFound;
     public event Action<DiscoveredSession>? SessionLost;
@@ -55,6 +56,21 @@ public sealed class AppleMidiDiscovery : IDisposable
     {
         try
         {
+            if (OperatingSystem.IsWindows())
+            {
+                var native = new WindowsBonjour(session =>
+                {
+                    lock (_lock) _found[session.InstanceName] = session;
+                    SessionFound?.Invoke(session);
+                }, name =>
+                {
+                    DiscoveredSession? gone;
+                    lock (_lock) _found.Remove(name, out gone);
+                    if (gone is not null) SessionLost?.Invoke(gone);
+                }, message => Log?.Invoke(message));
+                if (native.Start()) { _bonjour = native; return true; }
+                native.Dispose();
+            }
             var sock = new UdpClient(AddressFamily.InterNetwork);
             sock.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             if (OperatingSystem.IsWindows())
@@ -90,6 +106,7 @@ public sealed class AppleMidiDiscovery : IDisposable
     public void Advertise(string sessionName, int controlPort)
     {
         string instance = $"{SanitizeLabel(sessionName)}.{ServiceType}";
+        if (_bonjour is not null) { _bonjour.Advertise(sessionName, controlPort); return; }
         lock (_lock) _advertised[instance] = controlPort;
         // Anuncio no solicitado (dos veces, como pide RFC 6762)
         Send(BuildAnswer(instance, controlPort, Ttl));
@@ -99,6 +116,7 @@ public sealed class AppleMidiDiscovery : IDisposable
     public void Unadvertise(string sessionName)
     {
         string instance = $"{SanitizeLabel(sessionName)}.{ServiceType}";
+        if (_bonjour is not null) { _bonjour.Unadvertise(sessionName); return; }
         int port;
         lock (_lock)
         {
@@ -275,6 +293,7 @@ public sealed class AppleMidiDiscovery : IDisposable
 
     public void Dispose()
     {
+        _bonjour?.Dispose();
         List<string> names;
         lock (_lock) names = _advertised.Keys.ToList();
         foreach (var n in names) Unadvertise(InstanceFromFullName(n));
